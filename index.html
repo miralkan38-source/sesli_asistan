@@ -461,20 +461,20 @@
       }
     ];
 
-    // Güncel Gemini sohbet ve TTS modelleri (öncelik sırasına göre yedekli)
+    // Güncel Gemini sohbet ve TTS modelleri (hız öncelikli ve yedekli)
     const CHAT_MODELS = [
-      'gemini-3.8-flash',
-      'gemini-3.6-flash',
       'gemini-3.5-flash-lite',
+      'gemini-2.5-flash-lite',
       'gemini-2.5-flash',
-      'gemini-2.5-flash-lite'
+      'gemini-3.8-flash',
+      'gemini-3.6-flash'
     ];
 
     const TTS_MODELS = [
       'gemini-3.8-flash-lite-tts',
+      'gemini-2.5-flash-preview-tts',
       'gemini-3.8-flash-tts',
-      'gemini-3.1-flash-tts-preview',
-      'gemini-2.5-flash-preview-tts'
+      'gemini-3.1-flash-tts-preview'
     ];
 
     let lastWorkingChatModel = null;
@@ -540,7 +540,7 @@
       apiTestBtn: document.getElementById('apiTestBtn'),
       apiTestResult: document.getElementById('apiTestResult'),
       saveSettingsBtn: document.getElementById('saveSettingsBtn'),
-      toastContainer: document.getElementById('toastContainer'),
+      toastContainer: document.getElementById('toastContainer')
     };
 
     // Ses & Sohbet Çalışma Değişkenleri
@@ -654,6 +654,11 @@
           dot: 'bg-amber-500 animate-pulse',
           text: 'Düşünüyor',
           caption: 'Asistan cevabını hazırlıyor...'
+        },
+        synthesizing: {
+          dot: 'bg-amber-500 animate-pulse',
+          text: 'Seslendiriyor',
+          caption: 'Yanıt hazır, ses oluşturuluyor...'
         },
         speaking: {
           dot: 'bg-sky-500 animate-pulse',
@@ -916,46 +921,48 @@
       const buffer = new ArrayBuffer(44 + samples.length * 2);
       const view = new DataView(buffer);
 
-      function writeString(offset, str) {
+      const writeString = (offset, str) => {
         for (let i = 0; i < str.length; i++) {
           view.setUint8(offset + i, str.charCodeAt(i));
         }
-      }
+      };
 
       writeString(0, 'RIFF');
       view.setUint32(4, 36 + samples.length * 2, true);
       writeString(8, 'WAVE');
       writeString(12, 'fmt ');
-      view.setUint32(16, 16, true); // PCM chunk size
-      view.setUint16(20, 1, true);  // PCM format
+      view.setUint32(16, 16, true); // PCM chunk boyutu
+      view.setUint16(20, 1, true);  // Linear PCM
       view.setUint16(22, 1, true);  // Mono
       view.setUint32(24, sampleRate, true);
-      view.setUint32(28, sampleRate * 2, true);
-      view.setUint16(32, 2, true);
-      view.setUint16(34, 16, true);
+      view.setUint32(28, sampleRate * 2, true); // Byte rate
+      view.setUint16(32, 2, true);  // Block align
+      view.setUint16(34, 16, true); // Bits per sample
       writeString(36, 'data');
       view.setUint32(40, samples.length * 2, true);
 
       let offset = 44;
-      for (let i = 0; i < samples.length; i++, offset += 2) {
+      for (let i = 0; i < samples.length; i++) {
         const s = Math.max(-1, Math.min(1, samples[i]));
-        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        offset += 2;
       }
-      return buffer;
+
+      return new Uint8Array(buffer);
     }
 
-    function arrayBufferToBase64(buffer) {
-      const bytes = new Uint8Array(buffer);
+    function encodeBase64(bytes) {
       let binary = '';
       const chunkSize = 0x8000;
       for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        const chunk = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+        binary += String.fromCharCode.apply(null, chunk);
       }
       return btoa(binary);
     }
 
-    function decodeBase64(base64Str) {
-      const binary = atob(base64Str);
+    function decodeBase64(base64) {
+      const binary = atob(base64);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) {
         bytes[i] = binary.charCodeAt(i);
@@ -966,11 +973,19 @@
     // ---------------------------------------------------------
     // 6. SES OYNATMA (WAV / RAW L16 PCM + TARAYICI YEDEĞİ)
     // ---------------------------------------------------------
+    async function safeResumeAudioContext(ctx) {
+      if (!ctx || ctx.state !== 'suspended') return;
+      try {
+        await Promise.race([
+          ctx.resume(),
+          new Promise(resolve => setTimeout(resolve, 800))
+        ]);
+      } catch (_) {}
+    }
+
     async function playAudioBytes(bytes, mimeType, turnId) {
       if (!outputAudioContext || turnId !== currentTurnId || !state.isConnected) return;
-      if (outputAudioContext.state === 'suspended') {
-        await outputAudioContext.resume();
-      }
+      await safeResumeAudioContext(outputAudioContext);
 
       const isWavHeader =
         bytes.length >= 4 &&
@@ -1001,16 +1016,11 @@
       if (turnId !== currentTurnId || !state.isConnected) return;
 
       return new Promise(resolve => {
-        const source = outputAudioContext.createBufferSource();
-        source.buffer = audioBuffer;
-        source.connect(outputNode);
-        activeAudioSource = source;
-        activeBrowserSpeech = false;
-        state.isSpeaking = true;
-        setStatus('speaking');
-        updateControlButtonsUI();
-
-        source.onended = () => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
           if (activeAudioSource === source) activeAudioSource = null;
           state.isSpeaking = false;
           if (state.isConnected && turnId === currentTurnId) {
@@ -1021,6 +1031,19 @@
           resolve();
         };
 
+        const source = outputAudioContext.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(outputNode);
+        activeAudioSource = source;
+        activeBrowserSpeech = false;
+        state.isSpeaking = true;
+        setStatus('speaking');
+        updateControlButtonsUI();
+
+        const durationMs = Math.ceil((audioBuffer.duration || 4) * 1000) + 2500;
+        const safetyTimer = setTimeout(finish, durationMs);
+
+        source.onended = finish;
         source.start(0);
       });
     }
@@ -1031,11 +1054,32 @@
           resolve();
           return;
         }
+        let settled = false;
+        let safetyTimer = null;
+
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (safetyTimer) clearTimeout(safetyTimer);
+          activeBrowserSpeech = false;
+          state.isSpeaking = false;
+          if (state.isConnected && turnId === currentTurnId) {
+            resetRecordingBuffers();
+            setStatus('listening');
+            updateControlButtonsUI();
+          }
+          resolve();
+        };
+
         try {
           window.speechSynthesis.cancel();
           const utter = new SpeechSynthesisUtterance(text);
           utter.lang = bcp47;
           utter.rate = 1.02;
+
+          // Mobil tarayıcıda onend tetiklenmezse takılmayı önleyen zamanlayıcı
+          const estMs = Math.min(20000, Math.max(4500, text.length * 130));
+          safetyTimer = setTimeout(finish, estMs);
 
           utter.onstart = () => {
             if (turnId !== currentTurnId) return;
@@ -1045,22 +1089,16 @@
             updateControlButtonsUI();
           };
 
-          const finish = () => {
-            activeBrowserSpeech = false;
-            state.isSpeaking = false;
-            if (state.isConnected && turnId === currentTurnId) {
-              resetRecordingBuffers();
-              setStatus('listening');
-              updateControlButtonsUI();
-            }
-            resolve();
-          };
-
           utter.onend = finish;
           utter.onerror = finish;
+
+          activeBrowserSpeech = true;
+          state.isSpeaking = true;
+          setStatus('speaking');
+          updateControlButtonsUI();
           window.speechSynthesis.speak(utter);
         } catch (_) {
-          resolve();
+          finish();
         }
       });
     }
@@ -1072,7 +1110,11 @@
         activeAbortController = null;
       }
       if (activeAudioSource) {
-        try { activeAudioSource.stop(); } catch (_) {}
+        try {
+          activeAudioSource.onended = null;
+          activeAudioSource.stop();
+          activeAudioSource.disconnect();
+        } catch (_) {}
         activeAudioSource = null;
       }
       if ('speechSynthesis' in window) {
@@ -1081,50 +1123,93 @@
       activeBrowserSpeech = false;
       state.isSpeaking = false;
       state.isThinking = false;
+      resetRecordingBuffers();
       if (state.isConnected) {
-        resetRecordingBuffers();
         setStatus('listening');
         updateControlButtonsUI();
       }
     }
 
     // ---------------------------------------------------------
-    // 7. GEMINI HTTPS REST API (SES ANLAMA + DOĞAL TTS)
+    // 7. GEMINI HTTPS API ÇAĞRILARI (SOHBET + TTS + TEST)
     // ---------------------------------------------------------
     function buildGeminiAuthRequest(path, keyOverride = null) {
-      const apiKey = (keyOverride !== null ? keyOverride : state.apiKey).trim();
+      const key = (keyOverride !== null ? keyOverride : state.apiKey || '').trim();
+      const base = `https://generativelanguage.googleapis.com/v1beta/${path}`;
       const headers = { 'Content-Type': 'application/json' };
-      let url = `https://generativelanguage.googleapis.com/v1beta/${path}`;
-      if (apiKey) {
-        headers['x-goog-api-key'] = apiKey;
-      } else {
-        url += '?key=';
+      if (key) {
+        headers['x-goog-api-key'] = key;
+        return { url: base, headers };
       }
-      return { url, headers };
+      return { url: `${base}?key=`, headers };
     }
 
     function explainApiError(err) {
+      if (err?.isTimeout) {
+        return 'Sunucu yanıt vermedi (zaman aşımı). İnternet bağlantını kontrol edip tekrar dene.';
+      }
       const status = err?.status;
       const msg = (err?.apiMessage || err?.message || '').toLowerCase();
-      if (status === 401) {
-        return 'Yetkilendirme hatası (401): Anahtar geçersiz veya yeni oluşturulduysa aktifleşmesi için 1 dakika bekleyip tekrar dene.';
+
+      if (status === 401 || msg.includes('api key not valid') || msg.includes('invalid api key')) {
+        return 'API anahtarı geçersiz veya henüz aktifleşmedi. Google AI Studio anahtarını kontrol et (yeni oluşturduysan 1 dk bekle).';
       }
-      if (status === 403 || msg.includes('api key') || msg.includes('unrestricted') || msg.includes('permission')) {
-        return 'Erişim reddedildi (403): Google AI Studio üzerinden geçerli bir API anahtarı girip tekrar dene.';
+      if (status === 403 || msg.includes('permission') || msg.includes('forbidden')) {
+        return 'Bu API anahtarının modele erişim izni yok veya bölge/kısıtlama engeli var.';
       }
-      if (status === 429 || msg.includes('quota') || msg.includes('rate')) {
-        return 'Kota aşıldı (429): Kısa bir süre bekleyip tekrar dene veya AI Studio kota durumunu kontrol et.';
+      if (status === 429 || msg.includes('quota') || msg.includes('rate limit')) {
+        return 'API istek kotası doldu (429). Biraz bekleyip tekrar dene.';
       }
       if (status === 404) {
-        return 'Model bulunamadı (404): Bu API anahtarının erişebildiği uygun bir Gemini modeli bulunamadı.';
+        return 'Uygun Gemini modeli bulunamadı (404). API anahtarının yetkilerini kontrol et.';
       }
-      if (msg.includes('failed to fetch') || msg.includes('network')) {
-        return 'Ağ bağlantısı kurulamadı. İnternet bağlantını kontrol et.';
-      }
-      return `API Hatası${status ? ` (${status})` : ''}: ${(err?.apiMessage || err?.message || 'Bilinmeyen hata').slice(0, 120)}`;
+      return `Bağlantı hatası: ${err?.apiMessage || err?.message || 'Bilinmeyen hata'}`;
     }
 
-    async function fetchGeminiWithFallback(models, bodyOrBuilder, signal, keyOverride = null, preferredModel = null) {
+    async function fetchWithTimeout(url, options, timeoutMs, externalSignal) {
+      const controller = new AbortController();
+      let timedOut = false;
+
+      const onExternalAbort = () => controller.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+      }
+
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
+
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } catch (err) {
+        if (timedOut) {
+          const timeoutErr = new Error('İstek zaman aşımına uğradı.');
+          timeoutErr.isTimeout = true;
+          throw timeoutErr;
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        if (externalSignal) {
+          externalSignal.removeEventListener('abort', onExternalAbort);
+        }
+      }
+    }
+
+    async function fetchGeminiWithFallback(
+      models,
+      bodyOrBuilder,
+      signal,
+      keyOverride = null,
+      preferredModel = null,
+      timeoutMs = 12000,
+      maxAttempts = 1
+    ) {
       const orderedModels = preferredModel && models.includes(preferredModel)
         ? [preferredModel, ...models.filter(m => m !== preferredModel)]
         : models;
@@ -1135,13 +1220,24 @@
         const { url, headers } = buildGeminiAuthRequest(`models/${model}:generateContent`, keyOverride);
         const payload = typeof bodyOrBuilder === 'function' ? bodyOrBuilder(model) : bodyOrBuilder;
 
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const res = await fetch(url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload),
-            signal
-          });
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          let res;
+          try {
+            res = await fetchWithTimeout(
+              url,
+              {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(payload)
+              },
+              timeoutMs,
+              signal
+            );
+          } catch (fetchErr) {
+            if (signal?.aborted) throw fetchErr;
+            lastError = fetchErr;
+            break;
+          }
 
           if (res.ok) {
             const json = await res.json();
@@ -1169,10 +1265,13 @@
           // Model bulunamadı veya şema desteklemiyorsa sıradaki modele geç
           if (res.status === 404 || res.status === 400) break;
 
-          // Geçici hata/kota ise kısa bekle ve tekrar dene
+          // Geçici hata/kota ise kısa bekle veya sıradaki modele geç
           if (res.status === 429 || res.status >= 500) {
-            await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
-            continue;
+            if (attempt + 1 < maxAttempts) {
+              await new Promise(r => setTimeout(r, 500));
+              continue;
+            }
+            break;
           }
           break;
         }
@@ -1189,24 +1288,25 @@
       return textParts.join('').trim();
     }
 
+    function getFastThinkingConfig(model) {
+      if (model.startsWith('gemini-3.5-flash-lite')) {
+        return { thinkingLevel: 'minimal' };
+      }
+      if (model.startsWith('gemini-3.8-') || model.startsWith('gemini-3.6-')) {
+        return { thinkingLevel: 'low' };
+      }
+      if (model.startsWith('gemini-2.5-')) {
+        return { thinkingBudget: 0 };
+      }
+      return undefined;
+    }
+
     async function callGeminiAudioTurn(wavBase64, signal) {
-      const historySlice = conversationHistory.slice(-10);
-      const body = {
-        systemInstruction: {
-          parts: [{ text: getActiveSystemPrompt() }]
-        },
-        contents: [
-          ...historySlice,
-          {
-            role: 'user',
-            parts: [
-              { inlineData: { mimeType: 'audio/wav', data: wavBase64 } },
-              { text: 'Bu ses kaydını dinle ve karakterine uygun doğal bir yanıt ver.' }
-            ]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.85,
+      const historySlice = conversationHistory.slice(-8);
+      const bodyBuilder = (model) => {
+        const thinkingConfig = getFastThinkingConfig(model);
+        const generationConfig = {
+          maxOutputTokens: 512,
           responseMimeType: 'application/json',
           responseSchema: {
             type: 'OBJECT',
@@ -1217,15 +1317,36 @@
             },
             required: ['userTranscript', 'reply', 'replyTr']
           }
+        };
+        if (thinkingConfig) {
+          generationConfig.thinkingConfig = thinkingConfig;
         }
+        return {
+          systemInstruction: {
+            parts: [{ text: getActiveSystemPrompt() }]
+          },
+          contents: [
+            ...historySlice,
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType: 'audio/wav', data: wavBase64 } },
+                { text: 'Bu ses kaydını dinle ve karakterine uygun çok kısa, doğal bir yanıt ver.' }
+              ]
+            }
+          ],
+          generationConfig
+        };
       };
 
       const { data, model } = await fetchGeminiWithFallback(
         CHAT_MODELS,
-        body,
+        bodyBuilder,
         signal,
         null,
-        lastWorkingChatModel
+        lastWorkingChatModel,
+        12000,
+        1
       );
       lastWorkingChatModel = model;
 
@@ -1240,7 +1361,6 @@
     }
 
     async function callGeminiTts(text, signal) {
-      const lang = getSelectedLang();
       const bodyBuilder = (model) => {
         const isV38Tts = model.startsWith('gemini-3.8-');
         return {
@@ -1249,7 +1369,6 @@
             responseModalities: ['AUDIO'],
             speechConfig: isV38Tts
               ? {
-                  languageCode: lang.bcp47,
                   voiceConfig: { voice: state.voiceName }
                 }
               : {
@@ -1266,7 +1385,9 @@
         bodyBuilder,
         signal,
         null,
-        lastWorkingTtsModel
+        lastWorkingTtsModel,
+        9000,
+        1
       );
       lastWorkingTtsModel = model;
 
@@ -1296,14 +1417,27 @@
       el.apiTestResult.textContent = 'Google AI Studio bağlantısı kontrol ediliyor...';
 
       try {
-        const testBody = {
-          contents: [{ parts: [{ text: 'Sadece OK yaz.' }] }],
-          generationConfig: { maxOutputTokens: 16 }
+        const testBodyBuilder = (model) => {
+          const thinkingConfig = getFastThinkingConfig(model);
+          const generationConfig = { maxOutputTokens: 32 };
+          if (thinkingConfig) generationConfig.thinkingConfig = thinkingConfig;
+          return {
+            contents: [{ parts: [{ text: 'Sadece OK yaz.' }] }],
+            generationConfig
+          };
         };
-        const { model } = await fetchGeminiWithFallback(CHAT_MODELS, testBody, undefined, key, lastWorkingChatModel);
+        const { model } = await fetchGeminiWithFallback(
+          CHAT_MODELS,
+          testBodyBuilder,
+          undefined,
+          key,
+          lastWorkingChatModel,
+          10000,
+          1
+        );
         lastWorkingChatModel = model;
         el.apiTestResult.className = 'mt-2 px-3 py-2 rounded-xl text-[11px] font-medium leading-relaxed bg-emerald-50 text-emerald-700 border border-emerald-200';
-        el.apiTestResult.textContent = `Bağlantı başarılı! Aktif model: ${model}. Şimdi "Kaydet ve Uygula" butonuna basabilirsin.`;
+        el.apiTestResult.textContent = `Bağlantı başarılı! Aktif hızlı model: ${model}. Şimdi "Kaydet ve Uygula" butonuna basabilirsin.`;
       } catch (err) {
         console.error('API test hatası:', err);
         el.apiTestResult.className = 'mt-2 px-3 py-2 rounded-xl text-[11px] font-medium leading-relaxed bg-rose-50 text-rose-700 border border-rose-200';
@@ -1325,20 +1459,28 @@
     }
 
     async function submitRecordedAudio() {
-      if (!recordedChunks.length || state.isThinking || !state.isConnected) {
+      if (!state.isConnected || state.isThinking) return;
+      if (recordedChunks.length === 0) {
         resetRecordingBuffers();
+        setStatus('listening');
         return;
       }
 
-      const rawAudio = mergeFloat32Arrays(recordedChunks);
-      const srcRate = recordedSampleRate || 16000;
+      const chunksCopy = recordedChunks.slice();
       resetRecordingBuffers();
 
-      // Çok kısa (kazara dokunma / tıklama) kayıtları yoksay
-      if (rawAudio.length < srcRate * 0.25) {
-        if (state.isConnected) setStatus('listening');
+      const merged = mergeFloat32Arrays(chunksCopy);
+      const durationSec = merged.length / (recordedSampleRate || 16000);
+      if (durationSec < 0.25) {
+        if (state.isConnected && !state.isSpeaking) {
+          setStatus('listening');
+        }
         return;
       }
+
+      const downsampled = downsampleBuffer(merged, recordedSampleRate || 16000, 16000);
+      const wavBytes = encodeWav(downsampled, 16000);
+      const wavBase64 = encodeBase64(wavBytes);
 
       const turnId = ++currentTurnId;
       activeAbortController = new AbortController();
@@ -1349,31 +1491,30 @@
       updateControlButtonsUI();
 
       try {
-        const downsampled = downsampleBuffer(rawAudio, srcRate, 16000);
-        const wavBuffer = encodeWav(downsampled, 16000);
-        const wavBase64 = arrayBufferToBase64(wavBuffer);
-
         const result = await callGeminiAudioTurn(wavBase64, signal);
         if (turnId !== currentTurnId || !state.isConnected) return;
 
+        const userTranscript = (result?.userTranscript || '').trim();
         const replyText = (result?.reply || '').trim();
         const replyTr = (result?.replyTr || '').trim();
-        const userTranscript = (result?.userTranscript || '(Sesli mesaj)').trim();
 
         if (!replyText) {
-          throw new Error('Model boş yanıt döndürdü.');
+          state.isThinking = false;
+          setStatus('listening');
+          updateControlButtonsUI();
+          return;
         }
 
         // Konuşma geçmişini güncelle
         conversationHistory.push(
-          { role: 'user', parts: [{ text: userTranscript }] },
+          { role: 'user', parts: [{ text: userTranscript || '(Sesli mesaj)' }] },
           { role: 'model', parts: [{ text: replyText }] }
         );
         if (conversationHistory.length > 16) {
           conversationHistory = conversationHistory.slice(-16);
         }
 
-        // Canlı altyazıyı göster
+        // Canlı altyazıyı anında göster ve seslendirme aşamasına geç
         el.subtitlePrimary.textContent = replyText;
         if (replyTr && state.langId !== 'tr' && replyTr.toLowerCase() !== replyText.toLowerCase()) {
           el.subtitleTranslation.textContent = `🇹🇷 ${replyTr}`;
@@ -1382,6 +1523,7 @@
           el.subtitleTranslation.classList.add('hidden');
         }
         el.subtitleBox.classList.remove('hidden');
+        setStatus('synthesizing');
 
         // Önce Gemini TTS ile seslendir; başarısız olursa tarayıcı sesine düş
         try {
@@ -1438,10 +1580,10 @@
 
       // Mod 2: Eller Serbest (Akıllı Konuşma Algılama - VAD)
       const now = performance.now();
-      const VAD_THRESHOLD = 0.015;
-      const SILENCE_MS = 1150;
-      const MIN_SPEECH_MS = 320;
-      const MAX_TURN_MS = 22000;
+      const VAD_THRESHOLD = 0.018;
+      const SILENCE_MS = 850;
+      const MIN_SPEECH_MS = 300;
+      const MAX_TURN_MS = 16000;
 
       if (rms >= VAD_THRESHOLD) {
         if (!vadIsSpeaking) {
