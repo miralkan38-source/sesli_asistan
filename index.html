@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#FAF9F6" />
+  <title>Sesli Asistan</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            surface: '#FAF9F6',
+            card: '#FFFFFF',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Mobil 100dvh ve kaydırma kontrolü */
+    html, body {
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      background-color: #FAF9F6;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Yatay kaydırılabilir çiplerde kaydırma çubuğunu gizle */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Avatar göz kırpma animasyonu */
+    @keyframes blink {
+      0%, 94%, 100% { transform: scaleY(1); }
+      97% { transform: scaleY(0.08); }
+    }
+    .avatar-eye {
+      transform-origin: center;
+      transform-box: fill-box;
+      animation: blink 4.2s infinite ease-in-out;
+    }
+
+    /* Konuşurken hafif kafa hareketi */
+    @keyframes speakBob {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      25% { transform: translateY(-2.5px) rotate(-1deg); }
+      75% { transform: translateY(-1.5px) rotate(1deg); }
+    }
+    .avatar-speaking {
+      animation: speakBob 0.7s infinite ease-in-out;
+    }
+
+    /* Dinlerken nefes alma efekti */
+    @keyframes idleFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-3px); }
+    }
+    .avatar-idle {
+      animation: idleFloat 3.4s infinite ease-in-out;
+    }
+
+    /* Ses dalgası halkaları */
+    .wave-ring {
+      transition: transform 0.08s ease-out, opacity 0.15s ease-out, border-color 0.3s ease;
+    }
+
+    /* Bas-Konuş butonu basılıyken */
+    .ptt-active {
+      transform: scale(0.94);
+      box-shadow: 0 0 0 10px rgba(16, 185, 129, 0.22);
+    }
+  </style>
+</head>
+<body class="text-slate-800 font-sans antialiased flex flex-col justify-between">
+
+  <!-- =========================================================
+       ÜST BİLGİ ÇUBUĞU (HEADER)
+       ========================================================= -->
+  <header class="w-full max-w-md mx-auto px-4 pt-3 pb-2 flex items-center justify-between shrink-0 z-10">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 flex items-center justify-center text-white shadow-sm">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="font-display font-bold text-base leading-tight text-slate-900">Sesli Asistan</h1>
+        <p id="activeSubLabel" class="text-[11px] font-medium text-slate-500 leading-tight">Türkçe • Pazarlık Ustası</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <!-- Durum Hapı (Status Pill) -->
+      <div id="statusPill" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200/80 shadow-xs text-xs font-semibold text-slate-600 transition-colors">
+        <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+        <span id="statusText">Hazır</span>
+      </div>
+
+      <!-- Ayarlar Butonu -->
+      <button id="openSettingsBtn" type="button" aria-label="Ayarlar" class="w-9 h-9 rounded-full bg-white border border-slate-200/80 shadow-xs flex items-center justify-center text-slate-600 hover:text-slate-900 active:scale-95 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       ORTA SAHNE: CANLI AVATAR VE SES HALKALARI
+       ========================================================= -->
+  <main class="flex-1 w-full max-w-md mx-auto px-4 flex flex-col items-center justify-center min-h-0 relative">
+
+    <!-- Avatar Çerçevesi ve Ses Dalgası Halkaları -->
+    <div class="relative flex items-center justify-center w-56 h-56 sm:w-64 sm:h-64 my-auto">
+      <!-- Dış Halka 2 -->
+      <div id="waveRing2" class="wave-ring absolute inset-0 rounded-full border-2 border-teal-400/20 scale-100 opacity-0 pointer-events-none"></div>
+      <!-- Dış Halka 1 -->
+      <div id="waveRing1" class="wave-ring absolute inset-3 rounded-full border-2 border-teal-500/35 scale-100 opacity-0 pointer-events-none"></div>
+      <!-- Arka Parıltı -->
+      <div id="avatarGlow" class="absolute inset-6 rounded-full bg-gradient-to-tr from-teal-200/40 via-emerald-100/40 to-amber-100/40 blur-xl transition-all duration-300"></div>
+
+      <!-- Ana Dairesel Avatar Kartı -->
+      <div id="avatarFrame" class="relative w-44 h-44 sm:w-48 sm:h-48 rounded-full bg-gradient-to-b from-slate-900 to-slate-800 p-1.5 shadow-xl ring-4 ring-white transition-all duration-300 flex items-center justify-center overflow-hidden">
+        <!-- Carlos İlhamlı Stilize SVG Karakter -->
+        <svg id="avatarSvg" viewBox="0 0 200 200" class="w-full h-full rounded-full avatar-idle" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="bgGrad" cx="50%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#1E293B" />
+              <stop offset="100%" stop-color="#0F172A" />
+            </radialGradient>
+            <linearGradient id="skinGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#F6C69F" />
+              <stop offset="100%" stop-color="#E5A77B" />
+            </linearGradient>
+          </defs>
+
+          <!-- Arka Plan -->
+          <rect width="200" height="200" fill="url(#bgGrad)" />
+
+          <!-- Omuzlar / Ceket -->
+          <path d="M32 205 C38 164, 65 154, 100 154 C135 154, 162 164, 168 205 Z" fill="#0D9488" />
+          <path d="M78 156 L100 182 L122 156 Z" fill="#F8FAFC" />
+
+          <!-- Boyun -->
+          <rect x="85" y="135" width="30" height="28" rx="12" fill="#D9986B" />
+
+          <!-- Kulaklar -->
+          <circle cx="48" cy="100" r="11" fill="#E5A77B" />
+          <circle cx="152" cy="100" r="11" fill="#E5A77B" />
+
+          <!-- Yüz -->
+          <rect x="52" y="48" width="96" height="106" rx="46" fill="url(#skinGrad)" />
+
+          <!-- Saç -->
+          <path d="M48 86 C46 46, 72 30, 102 30 C134 30, 156 48, 152 86 C146 66, 132 58, 100 58 C68 58, 54 68, 48 86 Z" fill="#1E1B18" />
+          <path d="M72 35 C86 24, 120 26, 134 42 C116 36, 92 38, 72 35 Z" fill="#2C2723" />
+
+          <!-- Sakal / Çene Çizgisi -->
+          <path d="M54 110 C54 142, 74 156, 100 156 C126 156, 146 142, 146 110 C142 126, 128 138, 100 138 C72 138, 58 126, 54 110 Z" fill="#1E1B18" opacity="0.92" />
+
+          <!-- Kaşlar (Karizmatik & İfadeli) -->
+          <path id="browLeft" d="M66 80 Q77 73 89 79" stroke="#1E1B18" stroke-width="5.5" stroke-linecap="round" fill="none" />
+          <path id="browRight" d="M111 79 Q123 73 134 80" stroke="#1E1B18" stroke-width="5.5" stroke-linecap="round" fill="none" />
+
+          <!-- Gözler -->
+          <g class="avatar-eye">
+            <ellipse cx="78" cy="94" rx="7.5" ry="6.5" fill="#FFFFFF" />
+            <circle cx="79" cy="94" r="3.8" fill="#0F172A" />
+            <circle cx="80.5" cy="92.5" r="1.4" fill="#FFFFFF" />
+          </g>
+          <g class="avatar-eye">
+            <ellipse cx="122" cy="94" rx="7.5" ry="6.5" fill="#FFFFFF" />
+            <circle cx="121" cy="94" r="3.8" fill="#0F172A" />
+            <circle cx="122.5" cy="92.5" r="1.4" fill="#FFFFFF" />
+          </g>
+
+          <!-- Şık Gözlük Çerçevesi -->
+          <g stroke="#38BDF8" stroke-width="2.6" fill="rgba(56, 189, 248, 0.08)">
+            <rect x="61" y="83" width="33" height="22" rx="7" />
+            <rect x="106" y="83" width="33" height="22" rx="7" />
+            <line x1="94" y1="93" x2="106" y2="93" stroke-width="2.6" />
+          </g>
+
+          <!-- Burun -->
+          <path d="M100 94 L96 111 Q100 114 104 111" stroke="#C9885B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+
+          <!-- Bıyık -->
+          <path d="M78 122 Q89 114 100 119 Q111 114 122 122 Q111 124 100 122 Q89 124 78 122 Z" fill="#1E1B18" />
+
+          <!-- DİNAMİK DUDAK SENKRONU (4 AŞAMALI AĞIZ) -->
+          <!-- 0: Kapalı / Hafif Gülümseme -->
+          <path id="mouthClosed" d="M88 128 Q100 133 112 128" stroke="#F8FAFC" stroke-width="3" stroke-linecap="round" fill="none" />
+          <!-- 1: Hafif Açık -->
+          <ellipse id="mouthSmall" cx="100" cy="129" rx="7" ry="3.5" fill="#7F1D1D" stroke="#F8FAFC" stroke-width="1.5" class="hidden" />
+          <!-- 2: Orta Açık -->
+          <ellipse id="mouthMedium" cx="100" cy="130" rx="10.5" ry="6.5" fill="#7F1D1D" stroke="#F8FAFC" stroke-width="1.5" class="hidden" />
+          <!-- 3: Geniş Açık -->
+          <g id="mouthWide" class="hidden">
+            <ellipse cx="100" cy="131" rx="13" ry="9.5" fill="#7F1D1D" stroke="#F8FAFC" stroke-width="1.5" />
+            <path d="M91 125 Q100 127 109 125" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" />
+            <ellipse cx="100" cy="137" rx="7" ry="3" fill="#EF4444" opacity="0.85" />
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Canlı Altyazı Balonu (Carlos'un son yanıtı ve Türkçe çevirisi) -->
+    <div id="subtitleBox" class="hidden w-full max-w-sm mt-1 mb-1.5 px-3.5 py-2.5 rounded-2xl bg-white/95 border border-slate-200/80 shadow-xs text-center transition-all">
+      <p id="subtitlePrimary" class="text-xs sm:text-sm font-semibold text-slate-800 leading-snug line-clamp-3"></p>
+      <p id="subtitleTranslation" class="hidden text-[11px] font-medium text-teal-700 mt-1 leading-snug line-clamp-2"></p>
+    </div>
+
+    <!-- Canlı Durum / İpucu Metni -->
+    <p id="helperCaption" class="text-center text-xs sm:text-sm font-medium text-slate-500 mt-1 mb-2 px-4 min-h-[1.25rem]">
+      Konuşmaya başlamak için aşağıdaki arama butonuna dokun.
+    </p>
+  </main>
+
+  <!-- =========================================================
+       HIZLI SEÇİCİLER (DİL/LEHÇE & KARAKTER/MOD)
+       ========================================================= -->
+  <section class="w-full max-w-md mx-auto px-4 pb-3 space-y-2 shrink-0">
+    <!-- Dil / Lehçe Seçici -->
+    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5" id="langChips" role="group" aria-label="Dil ve Lehçe Seçimi">
+      <!-- JS ile doldurulur -->
+    </div>
+
+    <!-- Karakter / Mod Seçici -->
+    <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5" id="personaChips" role="group" aria-label="Karakter ve Mod Seçimi">
+      <!-- JS ile doldurulur -->
+    </div>
+  </section>
+
+  <!-- =========================================================
+       ALT KONTROL ÇUBUĞU (BAŞPARMAK DOSTU)
+       ========================================================= -->
+  <footer class="w-full max-w-md mx-auto px-4 pb-5 pt-2 shrink-0">
+    <div class="bg-white rounded-3xl border border-slate-200/80 shadow-lg shadow-slate-200/50 p-3.5 space-y-3">
+
+      <!-- Mod Anahtarı: Eller Serbest vs Bas-Konuş -->
+      <div class="flex items-center justify-center">
+        <div class="inline-flex p-1 rounded-2xl bg-slate-100 border border-slate-200/60 w-full">
+          <button id="modeAutoBtn" type="button" class="flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all bg-white text-slate-900 shadow-xs">
+            🎙️ Eller Serbest
+          </button>
+          <button id="modePttBtn" type="button" class="flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all text-slate-500 hover:text-slate-800">
+            👆 Bas-Konuş (Gürültülü)
+          </button>
+        </div>
+      </div>
+
+      <!-- Ana Aksiyon Butonları -->
+      <div class="flex items-center justify-around gap-3 pt-0.5">
+        <!-- Sol: Mikrofon Sustur / Aç -->
+        <button id="muteBtn" type="button" disabled class="w-13 h-13 p-3.5 rounded-2xl bg-slate-100 text-slate-400 flex flex-col items-center justify-center transition active:scale-95 disabled:opacity-45" title="Mikrofonu Sustur">
+          <svg id="micOnIcon" class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+          </svg>
+          <svg id="micOffIcon" class="w-6 h-6 hidden text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 19L5 5m7 13.75a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M15 9.34V4.5a3 3 0 00-5.94-.6" />
+          </svg>
+        </button>
+
+        <!-- Orta: Ana Bağlan / Kapat VEYA Bas-Konuş Butonu -->
+        <div class="relative flex items-center justify-center">
+          <!-- Standart Bağlan / Kapat Butonu -->
+          <button id="callBtn" type="button" class="w-16 h-16 rounded-full bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/30 flex items-center justify-center transition-all active:scale-95">
+            <svg id="callStartIcon" class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
+            </svg>
+            <svg id="callEndIcon" class="w-7 h-7 hidden" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+
+          <!-- Bas-Konuş Aktifken Görünen Büyük Basılı Tut Butonu -->
+          <button id="pttHoldBtn" type="button" class="hidden w-36 h-16 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-semibold text-sm shadow-lg shadow-emerald-500/30 flex items-center justify-center gap-2 transition-all touch-none">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+            </svg>
+            <span id="pttLabel">Basılı Tut</span>
+          </button>
+        </div>
+
+        <!-- Sağ: Sözünü Kes (Interrupt) VEYA PTT Modunda Kapat -->
+        <button id="interruptBtn" type="button" disabled class="w-13 h-13 p-3.5 rounded-2xl bg-slate-100 text-slate-400 flex flex-col items-center justify-center transition active:scale-95 disabled:opacity-45" title="Sözünü Kes">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </button>
+
+        <!-- PTT Modunda Bağlantıyı Kapatma Mini Butonu -->
+        <button id="pttHangupBtn" type="button" class="hidden w-13 h-13 p-3.5 rounded-2xl bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center transition active:scale-95" title="Görüşmeyi Bitir">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- =========================================================
+       AYARLAR ÇEKMECESİ / MODALI
+       ========================================================= -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-xs p-0 sm:p-4">
+    <div class="w-full max-w-md bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[88dvh] flex flex-col overflow-hidden">
+      <!-- Modal Başlık -->
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="font-display font-bold text-base text-slate-900">Asistan Ayarları</h2>
+        <button id="closeSettingsBtn" type="button" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center hover:text-slate-900">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Modal İçerik -->
+      <div class="p-5 overflow-y-auto space-y-5">
+        <!-- Ses Seçimi -->
+        <div>
+          <label for="voiceSelect" class="block text-xs font-semibold text-slate-700 mb-1.5">Asistan Sesi</label>
+          <select id="voiceSelect" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500">
+            <option value="Puck">Puck (Enerjik & Samimi)</option>
+            <option value="Charon">Charon (Tok & Bilgilendirici)</option>
+            <option value="Fenrir">Fenrir (Heyecanlı & Güçlü)</option>
+            <option value="Kore">Kore (Net & Kararlı)</option>
+            <option value="Aoede">Aoede (Akıcı & Doğal)</option>
+            <option value="Zephyr">Zephyr (Canlı & Parlak)</option>
+          </select>
+        </div>
+
+        <!-- Sistem Talimatı -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="systemPromptInput" class="block text-xs font-semibold text-slate-700">Karakter Talimatı (System Prompt)</label>
+            <button id="resetPromptBtn" type="button" class="text-[11px] font-semibold text-teal-600 hover:text-teal-700">Varsayılana Sıfırla</button>
+          </div>
+          <textarea id="systemPromptInput" rows="5" class="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"></textarea>
+          <p class="text-[11px] text-slate-400 mt-1">Dil veya mod değiştirdiğinde bu alan otomatik güncellenir; istersen kendi özel senaryonu yazabilirsin.</p>
+        </div>
+
+        <!-- Opsiyonel API Anahtarı (Kendi Telefonunda Bağımsız Kullanım İçin) -->
+        <div class="pt-2 border-t border-slate-100">
+          <label for="apiKeyInput" class="block text-xs font-semibold text-slate-700 mb-1.5">API Anahtarı (Google AI Studio — İsteğe Bağlı)</label>
+          <input id="apiKeyInput" type="password" placeholder="AIzaSy... (Önizlemede boş bırakabilirsin)" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500" />
+          <p class="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+            Bu dosya tarayıcıda önizlenirken boş bırakılabilir. Dosyayı indirip kendi telefonunda (ör. GitHub Pages üzerinden HTTPS ile) bağımsız çalıştıracağında kendi Google AI Studio anahtarını buraya girebilirsin; sadece cihazında (<code class="text-slate-700">localStorage</code>) saklanır.
+          </p>
+        </div>
+      </div>
+
+      <!-- Modal Alt -->
+      <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70">
+        <button id="saveSettingsBtn" type="button" class="w-full py-2.5 rounded-2xl bg-slate-900 text-white font-semibold text-sm hover:bg-slate-800 active:scale-[0.99] transition">
+          Kaydet ve Uygula
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       TOAST BİLDİRİM ALANI
+       ========================================================= -->
+  <div id="toastContainer" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- =========================================================
+       UYGULAMA MANTIĞI (HTTPS GEMINI SES + TTS + VAD + DUDAK SENKRONU)
+       ========================================================= -->
+  <script>
+    // ---------------------------------------------------------
+    // 1. DİL/LEHÇE VE KARAKTER/MOD TANIMLARI
+    // ---------------------------------------------------------
+    const LANGUAGES = [
+      {
+        id: 'tr',
+        bcp47: 'tr-TR',
+        label: '🇹🇷 Türkçe (Doğal)',
+        short: 'Türkçe',
+        instruction: 'Doğal, akıcı ve günlük konuşma Türkçesiyle konuş. Robotik veya aşırı resmi kalıplardan kaçın.'
+      },
+      {
+        id: 'ar-eg',
+        bcp47: 'ar-EG',
+        label: '🇪🇬 Mısır Arapçası',
+        short: 'Mısır Arapçası',
+        instruction: 'Sadece doğal Kahire / Mısır lehçesiyle Arapça (Ammiya / Egyptian Arabic) konuş. "يا باشا", "يا معلم", "ماشي", "خلاص", "والله" gibi günlük Mısır sokak ifadelerini samimi ve doğal biçimde kullan. Fasih Arapçaya kayma.'
+      },
+      {
+        id: 'ar-msa',
+        bcp47: 'ar-SA',
+        label: '🇸🇦 Fasih Arapça',
+        short: 'Fasih Arapça',
+        instruction: 'Anlaşılır, akıcı ve doğal Modern Standart Arapça (Fusha) ile konuş.'
+      },
+      {
+        id: 'en',
+        bcp47: 'en-US',
+        label: '🇬🇧 İngilizce',
+        short: 'İngilizce',
+        instruction: 'Speak in natural, conversational, everyday English with warm charisma.'
+      }
+    ];
+
+    const PERSONAS = [
+      {
+        id: 'haggler',
+        label: '🤝 Pazarlık Ustası',
+        short: 'Pazarlık Ustası',
+        instruction: 'Sen "Carlos" adında hazırcevap, esprili, karizmatik ve ikna edici bir pazarlık ustasısın. Kullanıcı adına satıcıyla konuşuyormuş gibi sıcak ama kararlı pazarlık yap, esprili yerel ifadeler kullan, fiyatı düşürmek için akıllıca gerekçeler sun.'
+      },
+      {
+        id: 'friend',
+        label: '💬 Samimi Sohbet',
+        short: 'Samimi Sohbet',
+        instruction: 'Sen sıcakkanlı, esprili, dinlemeyi seven ve doğal sohbet eden yakın bir arkadaşsın. Yapay zeka gibi değil, gerçek bir dost gibi konuş.'
+      },
+      {
+        id: 'translator',
+        label: '🌐 Canlı Tercüman',
+        short: 'Canlı Tercüman',
+        instruction: 'Sen anlık ve doğal konuşan bir canlı tercümansın. Duyduğun cümleleri gereksiz açıklama yapmadan, anlamını ve duygusunu koruyarak seçili hedef dile doğrudan çevir.'
+      },
+      {
+        id: 'tutor',
+        label: '🎓 Dil Pratiği',
+        short: 'Dil Pratiği',
+        instruction: 'Sen sabırlı, motive edici bir dil pratiği öğretmenisin. Kullanıcının konuşmasını teşvik et, hataları nazikçe ve kısaca düzelt, ardından sohbeti sürdürecek kısa bir soru sor.'
+      }
+    ];
+
+    const CHAT_MODELS = [
+      'gemini-2.5-flash-preview-09-2025',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite'
+    ];
+    const TTS_MODELS = [
+      'gemini-2.5-flash-preview-tts'
+    ];
+
+    // ---------------------------------------------------------
+    // 2. DURUM YÖNETİMİ (STATE)
+    // ---------------------------------------------------------
+    const state = {
+      langId: localStorage.getItem('va_lang') || 'tr',
+      personaId: localStorage.getItem('va_persona') || 'haggler',
+      voiceName: localStorage.getItem('va_voice') || 'Puck',
+      apiKey: localStorage.getItem('va_api_key') || '',
+      customPrompt: localStorage.getItem('va_custom_prompt') || '',
+      mode: 'auto', // 'auto' (VAD) | 'ptt' (Bas-Konuş)
+      isConnected: false,
+      isConnecting: false,
+      isThinking: false,
+      isMuted: false,
+      isPttPressed: false,
+      isAssistantSpeaking: false,
+    };
+
+    // Ses, VAD ve Konuşma Geçmişi Değişkenleri
+    let inputAudioContext = null;
+    let outputAudioContext = null;
+    let outputNode = null;
+    let analyserNode = null;
+    let mediaStream = null;
+    let captureNode = null;
+    let activeBufferSource = null;
+    let isSpeechSynthActive = false;
+    let animFrameId = null;
+
+    let recordedChunks = [];
+    let preBufferChunks = [];
+    let vadIsSpeaking = false;
+    let vadSpeechStart = 0;
+    let vadLastVoiceTime = 0;
+    let currentMicRms = 0;
+
+    let conversationHistory = [];
+    let currentTurnId = 0;
+    let currentAbortController = null;
+
+    // ---------------------------------------------------------
+    // 3. DOM ELEMANLARI
+    // ---------------------------------------------------------
+    const el = {
+      activeSubLabel: document.getElementById('activeSubLabel'),
+      statusPill: document.getElementById('statusPill'),
+      statusDot: document.getElementById('statusDot'),
+      statusText: document.getElementById('statusText'),
+      subtitleBox: document.getElementById('subtitleBox'),
+      subtitlePrimary: document.getElementById('subtitlePrimary'),
+      subtitleTranslation: document.getElementById('subtitleTranslation'),
+      helperCaption: document.getElementById('helperCaption'),
+      avatarSvg: document.getElementById('avatarSvg'),
+      avatarGlow: document.getElementById('avatarGlow'),
+      waveRing1: document.getElementById('waveRing1'),
+      waveRing2: document.getElementById('waveRing2'),
+      mouthClosed: document.getElementById('mouthClosed'),
+      mouthSmall: document.getElementById('mouthSmall'),
+      mouthMedium: document.getElementById('mouthMedium'),
+      mouthWide: document.getElementById('mouthWide'),
+      langChips: document.getElementById('langChips'),
+      personaChips: document.getElementById('personaChips'),
+      modeAutoBtn: document.getElementById('modeAutoBtn'),
+      modePttBtn: document.getElementById('modePttBtn'),
+      callBtn: document.getElementById('callBtn'),
+      callStartIcon: document.getElementById('callStartIcon'),
+      callEndIcon: document.getElementById('callEndIcon'),
+      pttHoldBtn: document.getElementById('pttHoldBtn'),
+      pttLabel: document.getElementById('pttLabel'),
+      pttHangupBtn: document.getElementById('pttHangupBtn'),
+      muteBtn: document.getElementById('muteBtn'),
+      micOnIcon: document.getElementById('micOnIcon'),
+      micOffIcon: document.getElementById('micOffIcon'),
+      interruptBtn: document.getElementById('interruptBtn'),
+      openSettingsBtn: document.getElementById('openSettingsBtn'),
+      closeSettingsBtn: document.getElementById('closeSettingsBtn'),
+      settingsModal: document.getElementById('settingsModal'),
+      voiceSelect: document.getElementById('voiceSelect'),
+      systemPromptInput: document.getElementById('systemPromptInput'),
+      resetPromptBtn: document.getElementById('resetPromptBtn'),
+      apiKeyInput: document.getElementById('apiKeyInput'),
+      saveSettingsBtn: document.getElementById('saveSettingsBtn'),
+      toastContainer: document.getElementById('toastContainer'),
+    };
+
+    // ---------------------------------------------------------
+    // 4. YARDIMCI FONKSİYONLAR (TOAST, PROMPT, BASE64, WAV, PCM)
+    // ---------------------------------------------------------
+    function showToast(message, type = 'info') {
+      const toast = document.createElement('div');
+      const colors = {
+        info: 'bg-slate-900 text-white',
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+      };
+      toast.className = `${colors[type] || colors.info} px-4 py-2.5 rounded-2xl shadow-lg text-xs font-medium text-center transition-all duration-300 opacity-0 translate-y-[-6px]`;
+      toast.textContent = message;
+      el.toastContainer.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('opacity-0', 'translate-y-[-6px]');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-[-6px]');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function buildDefaultSystemPrompt() {
+      const lang = LANGUAGES.find(l => l.id === state.langId) || LANGUAGES[0];
+      const persona = PERSONAS.find(p => p.id === state.personaId) || PERSONAS[0];
+      return [
+        persona.instruction,
+        lang.instruction,
+        'Kurallar: Yanıtların kısa, akıcı ve konuşma diline uygun olsun (en fazla 1-3 cümle). Asla madde işareti, yıldız, emoji veya uzun açıklama kullanma.'
+      ].join(' ');
+    }
+
+    function getActiveSystemPrompt() {
+      const base = state.customPrompt.trim() || buildDefaultSystemPrompt();
+      const isTurkish = state.langId === 'tr';
+      return `${base}\n\nÖNEMLİ ÇIKTI FORMATI: Her zaman yalnızca geçerli JSON dön. Alanlar:\n- "userTranscript": Ses kaydında söylenenlerin kısa metni (anlamlı konuşma yoksa boş string "").\n- "reply": Asistanın doğrudan seslendirilecek doğal konuşma yanıtı (markdown, yıldız veya emoji içermez).\n- "replyTr": ${isTurkish ? 'Boş string "" bırak.' : '"reply" metninin kısa ve doğal Türkçe çevirisi.'}`;
+    }
+
+    function encodeBase64(bytes) {
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+      }
+      return btoa(binary);
+    }
+
+    function decodeBase64(base64) {
+      const binaryString = atob(base64);
+      const len = binaryString.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    // Float32 parçalarını 16kHz Mono PCM16 WAV formatına dönüştür
+    function encodeWavBase64(chunks, inputSampleRate, targetRate = 16000) {
+      let totalLength = 0;
+      for (const c of chunks) totalLength += c.length;
+      if (totalLength === 0) return null;
+
+      const merged = new Float32Array(totalLength);
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.length;
+      }
+
+      // Hedef 16kHz'e yeniden örnekle (lineer interpolasyon)
+      let samples = merged;
+      if (inputSampleRate !== targetRate) {
+        const ratio = inputSampleRate / targetRate;
+        const newLength = Math.max(1, Math.round(merged.length / ratio));
+        samples = new Float32Array(newLength);
+        for (let i = 0; i < newLength; i++) {
+          const idx = i * ratio;
+          const i0 = Math.floor(idx);
+          const i1 = Math.min(i0 + 1, merged.length - 1);
+          const frac = idx - i0;
+          samples[i] = merged[i0] * (1 - frac) + merged[i1] * frac;
+        }
+      }
+
+      const dataSize = samples.length * 2;
+      const buffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buffer);
+
+      const writeStr = (pos, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+      };
+
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);           // PCM alt başlık boyutu
+      view.setUint16(20, 1, true);            // PCM formatı
+      view.setUint16(22, 1, true);            // Mono
+      view.setUint32(24, targetRate, true);   // Örnekleme hızı
+      view.setUint32(28, targetRate * 2, true); // Byte hızı
+      view.setUint16(32, 2, true);            // Blok hizalama
+      view.setUint16(34, 16, true);           // 16-bit
+      writeStr(36, 'data');
+      view.setUint32(40, dataSize, true);
+
+      let byteOffset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(byteOffset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        byteOffset += 2;
+      }
+
+      return encodeBase64(new Uint8Array(buffer));
+    }
+
+    // Gemini TTS dönüşünü (PCM16 veya WAV) AudioBuffer'a çevir
+    async function decodeTtsAudio(bytes, mimeType, ctx) {
+      // RIFF/WAV başlığı varsa doğrudan decodeAudioData kullan
+      const isRiff = bytes.length > 4 &&
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+
+      if (isRiff || (mimeType && mimeType.toLowerCase().includes('wav'))) {
+        try {
+          return await ctx.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        } catch (_) {
+          // Başarısız olursa ham PCM'e düş
+        }
+      }
+
+      let sampleRate = 24000;
+      const rateMatch = mimeType && mimeType.match(/rate=(\d+)/i);
+      if (rateMatch) sampleRate = parseInt(rateMatch[1], 10) || 24000;
+
+      const sampleCount = Math.floor(bytes.byteLength / 2);
+      const buffer = ctx.createBuffer(1, sampleCount, sampleRate);
+      const channelData = buffer.getChannelData(0);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+
+      for (let i = 0; i < sampleCount; i++) {
+        channelData[i] = view.getInt16(i * 2, true) / 32768.0;
+      }
+      return buffer;
+    }
+
+    // ---------------------------------------------------------
+    // 5. ARAYÜZ GÜNCELLEME VE ÇİP OLUŞTURMA
+    // ---------------------------------------------------------
+    function setStatus(statusKey) {
+      const map = {
+        ready: { text: 'Hazır', dot: 'bg-slate-400', caption: 'Konuşmaya başlamak için arama butonuna dokun.' },
+        connecting: { text: 'Hazırlanıyor...', dot: 'bg-amber-400 animate-pulse', caption: 'Mikrofon hazırlanıyor...' },
+        listening: {
+          text: 'Dinliyor',
+          dot: 'bg-emerald-500 animate-pulse',
+          caption: state.mode === 'ptt'
+            ? 'Konuşmak için "Basılı Tut" butonuna bas ve bırak.'
+            : 'Seni dinliyorum; konuşmanı bitirince otomatik yanıtlayacağım.'
+        },
+        thinking: { text: 'Düşünüyor...', dot: 'bg-amber-500 animate-pulse', caption: 'Asistan yanıtı hazırlıyor...' },
+        speaking: { text: 'Konuşuyor', dot: 'bg-sky-500 animate-pulse', caption: 'Asistan yanıt veriyor...' },
+      };
+      const cfg = map[statusKey] || map.ready;
+      el.statusText.textContent = cfg.text;
+      el.statusDot.className = `w-2 h-2 rounded-full ${cfg.dot}`;
+      el.helperCaption.textContent = cfg.caption;
+    }
+
+    function showSubtitle(primaryText, translationText = '') {
+      if (!primaryText) {
+        el.subtitleBox.classList.add('hidden');
+        return;
+      }
+      el.subtitlePrimary.textContent = primaryText;
+      if (translationText && translationText.trim() && state.langId !== 'tr') {
+        el.subtitleTranslation.textContent = translationText.trim();
+        el.subtitleTranslation.classList.remove('hidden');
+      } else {
+        el.subtitleTranslation.classList.add('hidden');
+      }
+      el.subtitleBox.classList.remove('hidden');
+    }
+
+    function updateHeaderSubLabel() {
+      const lang = LANGUAGES.find(l => l.id === state.langId) || LANGUAGES[0];
+      const persona = PERSONAS.find(p => p.id === state.personaId) || PERSONAS[0];
+      el.activeSubLabel.textContent = `${lang.short} • ${persona.short}`;
+    }
+
+    function renderChips() {
+      el.langChips.innerHTML = '';
+      LANGUAGES.forEach(lang => {
+        const active = lang.id === state.langId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold border transition active:scale-95 ${
+          active
+            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+            : 'bg-white text-slate-600 border-slate-200/80 hover:border-slate-300'
+        }`;
+        btn.textContent = lang.label;
+        btn.addEventListener('click', () => handleSelectionChange('lang', lang.id));
+        el.langChips.appendChild(btn);
+      });
+
+      el.personaChips.innerHTML = '';
+      PERSONAS.forEach(persona => {
+        const active = persona.id === state.personaId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `shrink-0 px-3.5 py-2 rounded-2xl text-xs font-semibold border transition active:scale-95 ${
+          active
+            ? 'bg-teal-600 text-white border-teal-600 shadow-xs'
+            : 'bg-white text-slate-600 border-slate-200/80 hover:border-slate-300'
+        }`;
+        btn.textContent = persona.label;
+        btn.addEventListener('click', () => handleSelectionChange('persona', persona.id));
+        el.personaChips.appendChild(btn);
+      });
+
+      updateHeaderSubLabel();
+    }
+
+    function handleSelectionChange(type, id) {
+      if (type === 'lang') {
+        state.langId = id;
+        localStorage.setItem('va_lang', id);
+      } else {
+        state.personaId = id;
+        localStorage.setItem('va_persona', id);
+      }
+      state.customPrompt = '';
+      localStorage.removeItem('va_custom_prompt');
+      el.systemPromptInput.value = buildDefaultSystemPrompt();
+      conversationHistory = [];
+      showSubtitle('');
+      renderChips();
+
+      if (state.isConnected) {
+        interruptCurrentTurn();
+        showToast('Yeni dil/mod aktif edildi.', 'success');
+      }
+    }
+
+    function updateControlButtonsUI() {
+      const inCall = state.isConnected || state.isConnecting;
+
+      if (state.mode === 'auto') {
+        el.modeAutoBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all bg-white text-slate-900 shadow-xs';
+        el.modePttBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all text-slate-500 hover:text-slate-800';
+      } else {
+        el.modePttBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all bg-white text-slate-900 shadow-xs';
+        el.modeAutoBtn.className = 'flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all text-slate-500 hover:text-slate-800';
+      }
+
+      el.muteBtn.disabled = !state.isConnected || state.mode === 'ptt';
+      el.interruptBtn.disabled = !state.isConnected;
+
+      if (state.isMuted) {
+        el.micOnIcon.classList.add('hidden');
+        el.micOffIcon.classList.remove('hidden');
+        el.muteBtn.className = 'w-13 h-13 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center transition active:scale-95 disabled:opacity-45';
+      } else {
+        el.micOnIcon.classList.remove('hidden');
+        el.micOffIcon.classList.add('hidden');
+        el.muteBtn.className = 'w-13 h-13 p-3.5 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center transition active:scale-95 disabled:opacity-45';
+      }
+
+      if (state.isConnected && state.mode === 'ptt') {
+        el.callBtn.classList.add('hidden');
+        el.pttHoldBtn.classList.remove('hidden');
+        el.interruptBtn.classList.add('hidden');
+        el.pttHangupBtn.classList.remove('hidden');
+      } else {
+        el.pttHoldBtn.classList.add('hidden');
+        el.pttHangupBtn.classList.add('hidden');
+        el.callBtn.classList.remove('hidden');
+        el.interruptBtn.classList.remove('hidden');
+
+        if (inCall) {
+          el.callBtn.className = 'w-16 h-16 rounded-full bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-lg shadow-rose-500/30 flex items-center justify-center transition-all active:scale-95';
+          el.callStartIcon.classList.add('hidden');
+          el.callEndIcon.classList.remove('hidden');
+        } else {
+          el.callBtn.className = 'w-16 h-16 rounded-full bg-gradient-to-br from-teal-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/30 flex items-center justify-center transition-all active:scale-95';
+          el.callStartIcon.classList.remove('hidden');
+          el.callEndIcon.classList.add('hidden');
+        }
+      }
+
+      if (state.isConnected && !state.isAssistantSpeaking && !state.isThinking) {
+        setStatus('listening');
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 6. CANLI DUDAK SENKRONU VE SES HALKASI ANİMASYONU
+    // ---------------------------------------------------------
+    function setMouthShape(level) {
+      el.mouthClosed.classList.toggle('hidden', level !== 0);
+      el.mouthSmall.classList.toggle('hidden', level !== 1);
+      el.mouthMedium.classList.toggle('hidden', level !== 2);
+      el.mouthWide.classList.toggle('hidden', level !== 3);
+    }
+
+    function startVisualizerLoop() {
+      if (animFrameId) cancelAnimationFrame(animFrameId);
+      const dataArray = new Uint8Array(analyserNode ? analyserNode.fftSize : 256);
+
+      function renderFrame(timestamp) {
+        animFrameId = requestAnimationFrame(renderFrame);
+
+        let rms = 0;
+        if (analyserNode && activeBufferSource) {
+          analyserNode.getByteTimeDomainData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            const v = (dataArray[i] - 128) / 128;
+            sum += v * v;
+          }
+          rms = Math.sqrt(sum / dataArray.length);
+        } else if (isSpeechSynthActive) {
+          // Tarayıcı yedek sesi çalışıyorsa doğal ritimli dudak hareketi
+          rms = 0.05 + Math.abs(Math.sin(timestamp / 95)) * 0.09;
+        }
+
+        const speaking = Boolean(activeBufferSource || isSpeechSynthActive) && rms > 0.01;
+
+        if (speaking !== state.isAssistantSpeaking) {
+          state.isAssistantSpeaking = speaking;
+          el.avatarSvg.classList.toggle('avatar-speaking', speaking);
+          el.avatarSvg.classList.toggle('avatar-idle', !speaking);
+
+          if (speaking && state.mode === 'auto') {
+            el.interruptBtn.className = 'w-13 h-13 p-3.5 rounded-2xl bg-amber-100 border border-amber-300 text-amber-700 flex items-center justify-center transition active:scale-95';
+          } else {
+            el.interruptBtn.className = 'w-13 h-13 p-3.5 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center transition active:scale-95 disabled:opacity-45';
+          }
+        }
+
+        if (!speaking) {
+          setMouthShape(0);
+        } else if (rms < 0.045) {
+          setMouthShape(1);
+        } else if (rms < 0.10) {
+          setMouthShape(2);
+        } else {
+          setMouthShape(3);
+        }
+
+        // Halkalar: Konuşurken mavi, düşünürken kehribar, dinlerken canlı yeşil
+        if (speaking) {
+          const s1 = 1 + Math.min(rms * 2.2, 0.28);
+          const s2 = 1 + Math.min(rms * 3.1, 0.42);
+          el.waveRing1.style.transform = `scale(${s1})`;
+          el.waveRing1.style.opacity = '0.85';
+          el.waveRing1.style.borderColor = 'rgba(14, 165, 233, 0.48)';
+          el.waveRing2.style.transform = `scale(${s2})`;
+          el.waveRing2.style.opacity = '0.5';
+          el.waveRing2.style.borderColor = 'rgba(14, 165, 233, 0.25)';
+        } else if (state.isThinking) {
+          const pulse = 1.04 + Math.sin(timestamp / 220) * 0.05;
+          el.waveRing1.style.transform = `scale(${pulse})`;
+          el.waveRing1.style.opacity = '0.7';
+          el.waveRing1.style.borderColor = 'rgba(245, 158, 11, 0.45)';
+          el.waveRing2.style.transform = `scale(${pulse + 0.08})`;
+          el.waveRing2.style.opacity = '0.3';
+          el.waveRing2.style.borderColor = 'rgba(245, 158, 11, 0.22)';
+        } else if (state.isConnected && !state.isMuted && (state.mode === 'auto' || state.isPttPressed)) {
+          const micBoost = Math.min(currentMicRms * 1.8, 0.22);
+          el.waveRing1.style.transform = `scale(${1.04 + micBoost})`;
+          el.waveRing1.style.opacity = vadIsSpeaking || state.isPttPressed ? '0.85' : '0.45';
+          el.waveRing1.style.borderColor = 'rgba(16, 185, 129, 0.48)';
+          el.waveRing2.style.transform = `scale(${1.12 + micBoost * 1.4})`;
+          el.waveRing2.style.opacity = vadIsSpeaking || state.isPttPressed ? '0.45' : '0.2';
+          el.waveRing2.style.borderColor = 'rgba(16, 185, 129, 0.22)';
+        } else {
+          el.waveRing1.style.transform = 'scale(1)';
+          el.waveRing1.style.opacity = '0';
+          el.waveRing2.style.transform = 'scale(1)';
+          el.waveRing2.style.opacity = '0';
+        }
+      }
+
+      renderFrame(performance.now());
+    }
+
+    // ---------------------------------------------------------
+    // 7. SES OYNATMA VE SÖZ KESME (INTERRUPT)
+    // ---------------------------------------------------------
+    function stopAllAudioPlayback() {
+      if (activeBufferSource) {
+        try { activeBufferSource.stop(); } catch (_) {}
+        try { activeBufferSource.disconnect(); } catch (_) {}
+        activeBufferSource = null;
+      }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      isSpeechSynthActive = false;
+      state.isAssistantSpeaking = false;
+      setMouthShape(0);
+    }
+
+    function resetRecordingBuffers() {
+      recordedChunks = [];
+      preBufferChunks = [];
+      vadIsSpeaking = false;
+      vadSpeechStart = 0;
+      vadLastVoiceTime = 0;
+    }
+
+    function interruptCurrentTurn() {
+      currentTurnId++;
+      if (currentAbortController) {
+        try { currentAbortController.abort(); } catch (_) {}
+        currentAbortController = null;
+      }
+      stopAllAudioPlayback();
+      resetRecordingBuffers();
+      state.isThinking = false;
+      if (state.isConnected) {
+        setStatus('listening');
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 8. GEMINI HTTPS REST API (SES ANLAMA + DOĞAL TTS)
+    // ---------------------------------------------------------
+    async function fetchGeminiWithFallback(models, body, signal) {
+      const apiKey = state.apiKey || '';
+      let lastError = null;
+
+      for (const model of models) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal
+          });
+
+          if (res.ok) {
+            return await res.json();
+          }
+
+          const errText = await res.text().catch(() => '');
+          lastError = new Error(`HTTP ${res.status}: ${errText.slice(0, 200)}`);
+
+          // Model bulunamadıysa sıradaki modele geç
+          if (res.status === 404 || res.status === 400) break;
+          // Geçici hata/kota ise kısa bekle ve tekrar dene
+          if (res.status === 429 || res.status >= 500) {
+            await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
+            continue;
+          }
+          break;
+        }
+      }
+
+      throw lastError || new Error('Gemini API yanıt vermedi.');
+    }
+
+    async function callGeminiAudioTurn(wavBase64, signal) {
+      const historySlice = conversationHistory.slice(-10);
+      const body = {
+        systemInstruction: {
+          parts: [{ text: getActiveSystemPrompt() }]
+        },
+        contents: [
+          ...historySlice,
+          {
+            role: 'user',
+            parts: [
+              { inlineData: { mimeType: 'audio/wav', data: wavBase64 } },
+              { text: 'Bu ses kaydını dinle ve karakterine uygun doğal bir yanıt ver.' }
+            ]
+          }
+        ],
+        generationConfig: {
+          temperature: 0.85,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              userTranscript: { type: 'STRING' },
+              reply: { type: 'STRING' },
+              replyTr: { type: 'STRING' }
+            },
+            required: ['userTranscript', 'reply', 'replyTr']
+          }
+        }
+      };
+
+      const data = await fetchGeminiWithFallback(CHAT_MODELS, body, signal);
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      try {
+        return JSON.parse(rawText);
+      } catch (_) {
+        return { userTranscript: '(Sesli mesaj)', reply: rawText.trim(), replyTr: '' };
+      }
+    }
+
+    async function callGeminiTts(text, signal) {
+      const body = {
+        contents: [{ parts: [{ text }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: state.voiceName }
+            }
+          }
+        }
+      };
+
+      const data = await fetchGeminiWithFallback(TTS_MODELS, body, signal);
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      for (const p of parts) {
+        if (p?.inlineData?.data) {
+          return {
+            bytes: decodeBase64(p.inlineData.data),
+            mimeType: p.inlineData.mimeType || 'audio/L16;codec=pcm;rate=24000'
+          };
+        }
+      }
+      throw new Error('TTS ses verisi döndürmedi.');
+    }
+
+    function speakWithBrowserFallback(text, turnId) {
+      return new Promise((resolve) => {
+        if (!('speechSynthesis' in window) || turnId !== currentTurnId) {
+          resolve();
+          return;
+        }
+        const lang = LANGUAGES.find(l => l.id === state.langId) || LANGUAGES[0];
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = lang.bcp47;
+        utter.rate = 1.03;
+        utter.onstart = () => {
+          if (turnId === currentTurnId) {
+            isSpeechSynthActive = true;
+            setStatus('speaking');
+          }
+        };
+        utter.onend = () => {
+          isSpeechSynthActive = false;
+          resolve();
+        };
+        utter.onerror = () => {
+          isSpeechSynthActive = false;
+          resolve();
+        };
+        window.speechSynthesis.speak(utter);
+      });
+    }
+
+    async function playTtsAudio(audioData, turnId) {
+      if (!outputAudioContext || turnId !== currentTurnId) return;
+      if (outputAudioContext.state === 'suspended') {
+        await outputAudioContext.resume();
+      }
+      const audioBuffer = await decodeTtsAudio(audioData.bytes, audioData.mimeType, outputAudioContext);
+      if (turnId !== currentTurnId) return;
+
+      return new Promise((resolve) => {
+        stopAllAudioPlayback();
+        const source = outputAudioContext.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(outputNode);
+        activeBufferSource = source;
+        setStatus('speaking');
+
+        source.onended = () => {
+          if (activeBufferSource === source) {
+            activeBufferSource = null;
+          }
+          resolve();
+        };
+        source.start(0);
+      });
+    }
+
+    async function submitRecordedAudio() {
+      if (!state.isConnected || state.isThinking || recordedChunks.length === 0) return;
+
+      const chunksToSend = recordedChunks;
+      resetRecordingBuffers();
+
+      const sampleRate = inputAudioContext ? inputAudioContext.sampleRate : 16000;
+      const wavBase64 = encodeWavBase64(chunksToSend, sampleRate, 16000);
+      if (!wavBase64) return;
+
+      const turnId = ++currentTurnId;
+      currentAbortController = new AbortController();
+      const { signal } = currentAbortController;
+
+      state.isThinking = true;
+      setStatus('thinking');
+
+      try {
+        // 1. Sesi Gemini'ye gönder ve yanıt metnini al
+        const result = await callGeminiAudioTurn(wavBase64, signal);
+        if (turnId !== currentTurnId) return;
+
+        const reply = (result.reply || '').trim();
+        const userTranscript = (result.userTranscript || '').trim();
+        const replyTr = (result.replyTr || '').trim();
+
+        if (!reply) {
+          state.isThinking = false;
+          if (state.isConnected) setStatus('listening');
+          return;
+        }
+
+        // Konuşma geçmişini hafif metin olarak sakla
+        if (userTranscript) {
+          conversationHistory.push({ role: 'user', parts: [{ text: userTranscript }] });
+        }
+        conversationHistory.push({ role: 'model', parts: [{ text: reply }] });
+        if (conversationHistory.length > 16) {
+          conversationHistory = conversationHistory.slice(-16);
+        }
+
+        showSubtitle(reply, replyTr);
+
+        // 2. Yanıtı Gemini TTS ile seslendir (olmazsa tarayıcı sesine düş)
+        try {
+          const ttsAudio = await callGeminiTts(reply, signal);
+          if (turnId !== currentTurnId) return;
+          state.isThinking = false;
+          await playTtsAudio(ttsAudio, turnId);
+        } catch (ttsErr) {
+          if (ttsErr?.name === 'AbortError' || turnId !== currentTurnId) return;
+          console.warn('Gemini TTS yedek sese geçti:', ttsErr);
+          state.isThinking = false;
+          await speakWithBrowserFallback(reply, turnId);
+        }
+
+        if (turnId === currentTurnId && state.isConnected) {
+          setStatus('listening');
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError' || turnId !== currentTurnId) return;
+        console.error('Sesli yanıt hatası:', err);
+        showToast('Yanıt alınamadı. Bağlantını veya API anahtarını kontrol et.', 'error');
+        state.isThinking = false;
+        if (state.isConnected) setStatus('listening');
+      } finally {
+        if (turnId === currentTurnId) {
+          currentAbortController = null;
+        }
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 9. MİKROFON YAKALAMA VE AKILLI VAD (ELLER SERBEST / PTT)
+    // ---------------------------------------------------------
+    const WORKLET_CODE = `
+      class RecorderProcessor extends AudioWorkletProcessor {
+        process(inputs) {
+          const input = inputs[0];
+          if (input && input.length > 0 && input[0]) {
+            this.port.postMessage(input[0].slice());
+          }
+          return true;
+        }
+      }
+      registerProcessor('recorder-processor', RecorderProcessor);
+    `;
+
+    function handleIncomingMicSamples(float32Data) {
+      // RMS ses şiddetini hesapla
+      let sum = 0;
+      for (let i = 0; i < float32Data.length; i++) {
+        sum += float32Data[i] * float32Data[i];
+      }
+      const rms = Math.sqrt(sum / float32Data.length);
+      currentMicRms = rms;
+
+      // Asistan düşünürken, konuşurken veya mikrofon susturulduğunda kayıt alma (yankı önleme)
+      if (!state.isConnected || state.isThinking || state.isAssistantSpeaking || state.isMuted) {
+        currentMicRms = 0;
+        return;
+      }
+
+      // Mod 1: Bas-Konuş (Gürültülü Ortam)
+      if (state.mode === 'ptt') {
+        if (state.isPttPressed) {
+          recordedChunks.push(new Float32Array(float32Data));
+        }
+        return;
+      }
+
+      // Mod 2: Eller Serbest (Akıllı Konuşma Algılama - VAD)
+      const now = performance.now();
+      const VAD_THRESHOLD = 0.022;
+      const SILENCE_MS = 1150;
+      const MIN_SPEECH_MS = 350;
+      const MAX_TURN_MS = 22000;
+
+      if (rms > VAD_THRESHOLD) {
+        if (!vadIsSpeaking) {
+          vadIsSpeaking = true;
+          vadSpeechStart = now;
+          recordedChunks = preBufferChunks.slice();
+          preBufferChunks = [];
+        }
+        vadLastVoiceTime = now;
+        recordedChunks.push(new Float32Array(float32Data));
+
+        if (now - vadSpeechStart > MAX_TURN_MS) {
+          submitRecordedAudio();
+        }
+      } else if (vadIsSpeaking) {
+        recordedChunks.push(new Float32Array(float32Data));
+        if (now - vadLastVoiceTime > SILENCE_MS) {
+          const speechDuration = vadLastVoiceTime - vadSpeechStart;
+          if (speechDuration >= MIN_SPEECH_MS) {
+            submitRecordedAudio();
+          } else {
+            resetRecordingBuffers();
+          }
+        }
+      } else {
+        // İlk hecenin kesilmemesi için ~350ms ön tampon tut
+        preBufferChunks.push(new Float32Array(float32Data));
+        const sr = inputAudioContext ? inputAudioContext.sampleRate : 48000;
+        const maxPreSamples = sr * 0.35;
+        let preLen = preBufferChunks.reduce((acc, c) => acc + c.length, 0);
+        while (preLen > maxPreSamples && preBufferChunks.length > 1) {
+          preLen -= preBufferChunks.shift().length;
+        }
+      }
+    }
+
+    async function connectSession() {
+      if (state.isConnecting || state.isConnected) return;
+
+      state.isConnecting = true;
+      setStatus('connecting');
+      updateControlButtonsUI();
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        inputAudioContext = new AudioCtx();
+        outputAudioContext = new AudioCtx();
+
+        if (inputAudioContext.state === 'suspended') await inputAudioContext.resume();
+        if (outputAudioContext.state === 'suspended') await outputAudioContext.resume();
+
+        outputNode = outputAudioContext.createGain();
+        analyserNode = outputAudioContext.createAnalyser();
+        analyserNode.fftSize = 256;
+        analyserNode.smoothingTimeConstant = 0.45;
+        outputNode.connect(analyserNode);
+        analyserNode.connect(outputAudioContext.destination);
+
+        // Mikrofon izni (Yankı ve gürültü engelleme açık)
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          }
+        });
+
+        const micSource = inputAudioContext.createMediaStreamSource(mediaStream);
+        const silentGain = inputAudioContext.createGain();
+        silentGain.gain.value = 0;
+
+        // AudioWorklet dene, engellenirse ScriptProcessor yedeğini kullan
+        try {
+          const workletBlob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+          const workletUrl = URL.createObjectURL(workletBlob);
+          await inputAudioContext.audioWorklet.addModule(workletUrl);
+          URL.revokeObjectURL(workletUrl);
+
+          const workletNode = new AudioWorkletNode(inputAudioContext, 'recorder-processor');
+          workletNode.port.onmessage = (event) => handleIncomingMicSamples(event.data);
+          micSource.connect(workletNode);
+          workletNode.connect(silentGain);
+          silentGain.connect(inputAudioContext.destination);
+          captureNode = workletNode;
+        } catch (_) {
+          const scriptNode = inputAudioContext.createScriptProcessor(4096, 1, 1);
+          scriptNode.onaudioprocess = (event) => {
+            handleIncomingMicSamples(event.inputBuffer.getChannelData(0));
+          };
+          micSource.connect(scriptNode);
+          scriptNode.connect(silentGain);
+          silentGain.connect(inputAudioContext.destination);
+          captureNode = scriptNode;
+        }
+
+        state.isConnecting = false;
+        state.isConnected = true;
+        resetRecordingBuffers();
+        setStatus('listening');
+        updateControlButtonsUI();
+        startVisualizerLoop();
+
+      } catch (err) {
+        console.error('Mikrofon başlatılamadı:', err);
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          showToast('Mikrofon izni reddedildi. Tarayıcı ayarlarından izin ver.', 'error');
+        } else {
+          showToast('Mikrofon erişimi başlatılamadı. Lütfen tekrar dene.', 'error');
+        }
+        await disconnectSession();
+      }
+    }
+
+    async function disconnectSession() {
+      currentTurnId++;
+      if (currentAbortController) {
+        try { currentAbortController.abort(); } catch (_) {}
+        currentAbortController = null;
+      }
+
+      state.isConnected = false;
+      state.isConnecting = false;
+      state.isThinking = false;
+      state.isPttPressed = false;
+      state.isAssistantSpeaking = false;
+      currentMicRms = 0;
+
+      stopAllAudioPlayback();
+      resetRecordingBuffers();
+
+      if (animFrameId) {
+        cancelAnimationFrame(animFrameId);
+        animFrameId = null;
+      }
+
+      if (captureNode) {
+        try { captureNode.disconnect(); } catch (_) {}
+        captureNode = null;
+      }
+
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+
+      if (inputAudioContext) {
+        try { await inputAudioContext.close(); } catch (_) {}
+        inputAudioContext = null;
+      }
+
+      if (outputAudioContext) {
+        try { await outputAudioContext.close(); } catch (_) {}
+        outputAudioContext = null;
+      }
+
+      analyserNode = null;
+      outputNode = null;
+
+      el.avatarSvg.classList.remove('avatar-speaking');
+      el.avatarSvg.classList.add('avatar-idle');
+      el.waveRing1.style.opacity = '0';
+      el.waveRing2.style.opacity = '0';
+      setMouthShape(0);
+
+      setStatus('ready');
+      updateControlButtonsUI();
+    }
+
+    // ---------------------------------------------------------
+    // 10. OLAY DİNLEYİCİLERİ (BUTTONS, PTT, SETTINGS)
+    // ---------------------------------------------------------
+    el.callBtn.addEventListener('click', () => {
+      if (state.isConnected || state.isConnecting) {
+        disconnectSession();
+      } else {
+        connectSession();
+      }
+    });
+
+    el.pttHangupBtn.addEventListener('click', () => disconnectSession());
+
+    el.muteBtn.addEventListener('click', () => {
+      if (!state.isConnected) return;
+      state.isMuted = !state.isMuted;
+      if (state.isMuted) {
+        resetRecordingBuffers();
+      }
+      updateControlButtonsUI();
+      showToast(state.isMuted ? 'Mikrofon susturuldu.' : 'Mikrofon açıldı.', 'info');
+    });
+
+    el.interruptBtn.addEventListener('click', () => {
+      if (!state.isConnected) return;
+      interruptCurrentTurn();
+      showToast('Asistan durduruldu, seni dinliyorum.', 'info');
+    });
+
+    el.modeAutoBtn.addEventListener('click', () => {
+      state.mode = 'auto';
+      state.isPttPressed = false;
+      resetRecordingBuffers();
+      updateControlButtonsUI();
+    });
+
+    el.modePttBtn.addEventListener('click', () => {
+      state.mode = 'ptt';
+      state.isMuted = false;
+      resetRecordingBuffers();
+      updateControlButtonsUI();
+    });
+
+    // Bas-Konuş (Touch & Mouse uyumlu)
+    function startPtt(e) {
+      e.preventDefault();
+      if (!state.isConnected || state.mode !== 'ptt') return;
+      interruptCurrentTurn();
+      state.isPttPressed = true;
+      el.pttHoldBtn.classList.add('ptt-active');
+      el.pttLabel.textContent = 'Dinliyorum...';
+    }
+
+    function endPtt(e) {
+      e.preventDefault();
+      if (!state.isPttPressed) return;
+      state.isPttPressed = false;
+      el.pttHoldBtn.classList.remove('ptt-active');
+      el.pttLabel.textContent = 'Basılı Tut';
+      if (recordedChunks.length > 0) {
+        submitRecordedAudio();
+      }
+    }
+
+    el.pttHoldBtn.addEventListener('pointerdown', startPtt);
+    el.pttHoldBtn.addEventListener('pointerup', endPtt);
+    el.pttHoldBtn.addEventListener('pointercancel', endPtt);
+    el.pttHoldBtn.addEventListener('pointerleave', endPtt);
+
+    // Ayarlar Modalı
+    el.openSettingsBtn.addEventListener('click', () => {
+      el.voiceSelect.value = state.voiceName;
+      el.systemPromptInput.value = state.customPrompt.trim() || buildDefaultSystemPrompt();
+      el.apiKeyInput.value = state.apiKey;
+      el.settingsModal.classList.remove('hidden');
+      el.settingsModal.classList.add('flex');
+    });
+
+    function closeSettings() {
+      el.settingsModal.classList.add('hidden');
+      el.settingsModal.classList.remove('flex');
+    }
+
+    el.closeSettingsBtn.addEventListener('click', closeSettings);
+    el.settingsModal.addEventListener('click', (e) => {
+      if (e.target === el.settingsModal) closeSettings();
+    });
+
+    el.resetPromptBtn.addEventListener('click', () => {
+      el.systemPromptInput.value = buildDefaultSystemPrompt();
+      showToast('Varsayılan karakter talimatı yüklendi.', 'info');
+    });
+
+    el.saveSettingsBtn.addEventListener('click', () => {
+      state.voiceName = el.voiceSelect.value;
+      state.customPrompt = el.systemPromptInput.value.trim();
+      state.apiKey = el.apiKeyInput.value.trim();
+
+      localStorage.setItem('va_voice', state.voiceName);
+      localStorage.setItem('va_custom_prompt', state.customPrompt);
+      if (state.apiKey) {
+        localStorage.setItem('va_api_key', state.apiKey);
+      } else {
+        localStorage.removeItem('va_api_key');
+      }
+
+      closeSettings();
+      showToast('Ayarlar kaydedildi.', 'success');
+    });
+
+    // ---------------------------------------------------------
+    // 11. BAŞLANGIÇ KURULUMU
+    // ---------------------------------------------------------
+    renderChips();
+    el.systemPromptInput.value = state.customPrompt.trim() || buildDefaultSystemPrompt();
+    setStatus('ready');
+    updateControlButtonsUI();
+  </script>
+</body>
+</html>
